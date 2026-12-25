@@ -1,10 +1,16 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#12192e"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>夜市撞撞喵 · Maki Sumo</title>
-<style>*{box-sizing:border-box}body{margin:0;background:#0d1121;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,160dvh);aspect-ratio:1.6;display:block;touch-action:none;user-select:none;cursor:crosshair}</style>
-<canvas width="1280" height="800" aria-label="夜市撞撞喵，按回车开始"></canvas>
+<style>*{box-sizing:border-box}body{margin:0;background:#0d1121;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,160dvh);aspect-ratio:1.6;display:block;touch-action:none;user-select:none;cursor:crosshair}
+html,body{margin:0;width:100%;height:100%;overscroll-behavior:none}
+main{position:fixed;inset:0;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:grid;place-items:center;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none}
+canvas.mobile{position:absolute;inset:0;width:100%;height:100%;cursor:default}
+</style>
+<main><canvas width="1280" height="800" aria-label="夜市撞撞喵，按回车开始"></canvas></main>
 <script>
 'use strict'
+const platform=null
 const cv=document.querySelector('canvas'),ctx=cv.getContext('2d')
 let g=ctx
 const W=1280,H=800,PI=Math.PI,T=2*PI,S=Math.sin,C=Math.cos,dist=Math.hypot,clamp=(n,a,b)=>Math.min(b,Math.max(a,n)),rnd=(a,b)=>a+Math.random()*(b-a)
@@ -13,7 +19,14 @@ let time=0,phase='menu',mode=0,score=[0,0],r=468,shake=0,freeze=0,flash=0,cheer=
 function save(x=0,y=0,ang=0,s=1,h=s){g.save();g.translate(x,y);g.rotate(ang);g.scale(s,h)}
 function end(){g.restore()}
 function paint(f,l,w=1){if(f){g.fillStyle=f;g.fill()}if(l){g.strokeStyle=l;g.lineWidth=w;g.stroke()}}
-function rect(x,y,w,h,f,b=0,l,d){g.beginPath();g.roundRect(x,y,w,h,b);paint(f,l,d)}
+function rect(x,y,w,h,f,b=0,l,d){g.beginPath();if(!b)g.rect(x,y,w,h)
+ else if(g.roundRect)g.roundRect(x,y,w,h,b)
+ else{
+ const r=Math.min(b,w/2,h/2)
+ g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r)
+ g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()
+ }
+ paint(f,l,d)}
 function oval(x,y,a,b,f,l,w,angle=0){g.beginPath();g.ellipse(x,y,a,b,angle,0,T);paint(f,l,w)}
 function path(p,f,l,w){g.beginPath();g.moveTo(p[0],p[1]);for(let j=2;j<p.length;j+=2)g.lineTo(p[j],p[j+1]);if(f)g.closePath();paint(f,l,w)}
 function line(p,l,w){path(p,null,l,w)}
@@ -183,7 +196,12 @@ function sound(f,d=.12,v=.055,to=f*.6,type='sine',delay=0){
  a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(v,t+.009);a.gain.exponentialRampToValueAtTime(.0001,t+d)
  o.connect(a);a.connect(ac.destination);o.start(t);o.stop(t+d+.03)
 }
-function wake(){if(!ac)ac=new AudioContext();if(ac.state==='suspended')ac.resume()}
+function wake(){
+ const Audio=typeof AudioContext!=='undefined'?AudioContext:typeof webkitAudioContext!=='undefined'?webkitAudioContext:null
+ if(!Audio)return
+ if(!ac){ac=new Audio();if(!ac.createOscillator||!ac.createGain){ac=null;return}}
+ if(ac.state==='suspended'||ac.state==='interrupted')ac.resume()
+}
 function chord(up){[0,4,7,12].forEach((n,i)=>sound((up?330:265)*2**((up?n:-n)/12),.23,.055,up?700:150,'triangle',i*.085))}
 function boom(){sound(178,.25,.24,38);sound(590,.085,.055,45,'sawtooth');sound(95,.18,.14,31,'triangle',.045)}
 function show(t,d=1){toast=t;toastT=d}
@@ -220,6 +238,8 @@ function init(){
  r=468;clock=0;toastT=0;particles=[];drop=null;nextDrop=mode===3?(level<2?Infinity:level===2?1.3:4.5):6.5;hitMark=null;held=false;contact=0;shake=0;flash=0;freeze=0;beat=0
 }
 function start(m,n=0){
+ clearTouches()
+ if(platform)platform.start()
  level=n;target=m===3&&n<2?2:3
  enemy=m===3?rivals[n]:m===1?expert:m===0?{...rivals[2],guard:.15,rate:1.0,power:.96}:rivals[2]
  team[1]=enemy.name;keys.clear();mouse=null;hover=-1
@@ -228,8 +248,9 @@ function start(m,n=0){
 function next(){
  init();round++;phase='intro';wait=1.35;win=-1;chord(true);cheer=1
 }
-function menu(){keys.clear();hover=-1;round=0;team[1]='阿鲭';init();phase='menu';paused=false;score=[0,0];matchOver=false;win=-1}
+function menu(){rotatePair=false;clearTouches();keys.clear();hover=-1;round=0;team[1]='阿鲭';init();phase='menu';paused=false;score=[0,0];matchOver=false;win=-1}
 function endRound(id,why){
+ clearTouches()
  win=id;reason=why
  if(id>=0)score[id]++
  phase='ko';wait=1.65;freeze=.09;shake=14;cheer=1;held=false;toastT=0;hitMark=null
@@ -324,6 +345,7 @@ function human(p,b){
  let k=p.i?['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']:['KeyA','KeyD','KeyW','KeyS']
  let dx=+keys.has(k[1])-keys.has(k[0]),dy=+keys.has(k[3])-keys.has(k[2])
  if(!p.i&&mode!==2){dx+=+keys.has('ArrowRight')-keys.has('ArrowLeft');dy+=+keys.has('ArrowDown')-keys.has('ArrowUp')}
+ if(stick[p.i]){dx=stick[p.i].dx;dy=stick[p.i].dy}
  if(!p.stun&&!p.dash){
  if(!p.i&&mouse&&mode!==2){
  let mx=mouse.x-640,my=mouse.y-cy
@@ -381,11 +403,11 @@ function tick(dt){
  for(let s of particles){s.x+=s.vx*dt;s.y+=s.vy*dt;s.vy+=740*dt;s.t-=dt}
  particles=particles.filter(s=>s.t>0)
  if(hitMark)hitMark.t-=dt
- if(phase==='intro'){wait-=dt;if(wait<=0){phase='fight';for(let p of cats)if((held&&!p.i)||[...keys].some(k=>keyPlayer(k)===p.i))beginHold(p);show('开 撞 ！',.57);sound(550,.27,.1,860)}return}
+ if(phase==='intro'){wait-=dt;if(wait<=0){phase='fight';for(let p of cats)if(down(p.i,'charge')||(held&&!p.i)||[...keys].some(k=>keyPlayer(k)===p.i))beginHold(p);show('开 撞 ！',.57);sound(550,.27,.1,860)}return}
  if(phase==='ko'){
  wait-=dt
  for(let p of cats)if(p.i!==win){p.x+=p.vx*.32*dt;p.y+=p.vy*.32*dt}
- if(wait<=0){if(matchOver)phase='result';else next()}
+ if(wait<=0){if(matchOver){phase='result';if(platform)platform.finish()}else next()}
  return
  }
  clock+=dt;beat-=dt
@@ -433,6 +455,9 @@ function roll(p){
  if(menu){x=640+(i?284:-284);y=453}
  if(phase==='intro'){let h=clamp((wait-.68)/.67,0,1);x+=(i?1:-1)*h*h*490;y-=Math.abs(S(h*PI))*132}
  if(fallen&&u>=1)return
+ if(platform&&platform.trail&&!i&&!fallen)for(let j=0;j<p.trail.length;j+=3){
+ let t=p.trail[j];star(640+t.x,cy+t.y*sy-30+12*S(j*4),7+8*t.t/.19,'#ffbf18')
+ }
  if(!menu&&!fallen)for(let t of p.trail)oval(640+t.x,cy+t.y*sy-24,32*t.t/.19,18*t.t/.19,i?'#54e9ff73':'#fc572173')
  save(x,y,0,z)
  if(!fallen){
@@ -570,6 +595,7 @@ function draw(){
  ;({cats,pads,drop,time,phase,wait,r,clock,win,flash,hitMark,particles}=f)
  scene()
  ;({cats,pads,drop,time,phase,wait,r,clock,win,flash,hitMark,particles}=state)
+ if(touchUI)return
  rect(7,7,1266,786,null,10,'#ffce58',7)
  label('●  决胜回放   ×0.53',640,53,270,53,red,paper,22)
  rect(0,710,1280,90,ink)
@@ -590,7 +616,7 @@ function wasabi(p){
  line([-19,-36,-6,-42],paper,3)
  end()
 }
-function scene(){
+function arena(){
  g.drawImage(street,0,0)
  save((Math.random()-.5)*shake,(Math.random()-.5)*shake)
  crowd();table()
@@ -617,6 +643,11 @@ function scene(){
  txt(label,0,0,37,'#ffed5f',ink,8);end()
  }
  end()
+}
+function scene(){
+ if(touchUI){mobileScene();return}
+ arena()
+ if(phase==='route')return
  if(phase==='menu'){title();buttons()}
  else{
  if(playhead<0){g.save();if(cats.some(p=>p.y< -307))g.globalAlpha=.36;board();g.restore()}
@@ -643,9 +674,308 @@ function scene(){
  if(phase==='result')label('看台录像  ·  R 回看决胜局',640,608,320,48,red,paper,19)
  }
 }
+// Phone UI uses logical points. The arena stays in the original world coordinates.
+let touchUI=false,wide=false,vw=390,vh=760,unit=1
+let rotatePair=false,actions=[],padsUI=[]
+const fingers=new Map(),stick=[null,null]
+function clearTouches(){
+ fingers.clear();stick.fill(null)
+}
+function resizeGame(){
+ const box=platform?platform.viewport():cv.parentElement.getBoundingClientRect()
+ const mobile=!!platform||matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0&&Math.min(box.width,box.height)<600
+ if(!mobile&&!touchUI)return
+ if(!box.width||!box.height)return
+ const sideways=box.width>box.height*1.22
+ if((sideways!==wide||mobile!==touchUI)&&!paused&&playhead<0&&['fight','intro','ko'].includes(phase))pause()
+ touchUI=mobile;wide=sideways
+ if(!platform)cv.classList.toggle('mobile',touchUI)
+ if(!mobile){cv.width=W;cv.height=H;unit=1}
+ else{
+ const dpr=Math.min(2.5,platform?box.dpr:devicePixelRatio,Math.sqrt(2200000/(box.width*box.height)))
+ cv.width=Math.round((box.fullWidth||box.width)*dpr);cv.height=Math.round((box.fullHeight||box.height)*dpr)
+ const w=box.width*dpr,h=box.height*dpr
+ unit=wide?Math.min(h/390,w/650):Math.min(w/390,h/660)
+ vw=w/unit;vh=h/unit
+ if(platform)g.setTransform(1,0,0,1,box.left*dpr,box.top*dpr)
+ }
+ g.lineJoin=g.lineCap='round'
+ if(!platform)cv.setAttribute('aria-label',mobile?'夜市撞撞喵，轻触开始闯关，左手移动，右手蓄力和反弹':'夜市撞撞喵，按回车开始')
+ if(wide&&rotatePair){rotatePair=false;start(2)}
+ draw()
+}
+function touchPoint(e){
+ const b=platform?platform.box:cv.getBoundingClientRect()
+ return {x:(e.clientX-b.left)*vw/b.width,y:(e.clientY-b.top)*vh/b.height}
+}
+function slide(id,pos){
+ const a=fingers.get(id)
+ if(!a)return
+ if(a.kind==='charge'&&phase==='fight'){
+ const shield=padsUI.find(b=>b.i===a.i&&b.kind==='brake')
+ if(shield&&dist(pos.x-shield.x,pos.y-shield.y)<shield.r&&cats[a.i].gcd<=0&&cats[a.i].stun<=0){
+ brake(cats[a.i]);fingers.set(id,shield)
+ }
+ return
+ }
+ if(a.kind!=='stick')return
+ let dx=pos.x-a.x,dy=pos.y-a.y,length=dist(dx,dy),f=length<7?0:1/Math.max(length,a.r*.62)
+ stick[a.i]={dx:dx*f,dy:dy*f}
+}
+function mobileDown(e){
+ e.preventDefault()
+ if(platform&&platform.busy)return
+ wake()
+ const pos=touchPoint(e)
+ mouse=null
+ if(playhead>=0){replay();draw();return}
+ const hit=actions.find(a=>Math.abs(a.x-pos.x)<=a.w/2&&Math.abs(a.y-pos.y)<=a.h/2)
+ if(hit){hit.run();draw();return}
+ if(paused||!['intro','fight'].includes(phase))return
+ const a=padsUI.find(a=>dist(pos.x-a.x,pos.y-a.y)<=a.r+6)
+ if(!a||[...fingers.values()].some(f=>f.kind===a.kind&&a.i===f.i))return
+ if(cv.setPointerCapture)cv.setPointerCapture(e.pointerId)
+ fingers.set(e.pointerId,a)
+ const p=cats[a.i]
+ if(a.kind==='stick')slide(e.pointerId,pos)
+ if(a.kind==='brake'&&phase==='fight')brake(p)
+ if(a.kind==='charge'&&phase==='fight')beginHold(p)
+}
+function mobileUp(e,cancel){
+ const a=fingers.get(e.pointerId)
+ if(!a)return
+ fingers.delete(e.pointerId)
+ if(a.kind==='stick')stick[a.i]=null
+ if(a.kind==='charge'){
+ const p=cats[a.i]
+ if(cancel){p.wantCharge=p.charging=false;p.q=0}
+ else endHold(p)
+ }
+}
+function down(i,kind){
+ for(const a of fingers.values())if(a.i===i&&a.kind===kind)return true
+ return false
+}
+const honey='#ffb734',aqua='#7de5df',night='#12192e'
+function mobileButton(s,x,y,w,h,run,col=paper,size=16){
+ rect(x-w/2,y-h/2+4,w,h,night,14,night,2)
+ rect(x-w/2,y-h/2,w,h,col,14,ink,2.5)
+ line([x-w/2+13,y-h/2+4,x+w/2-13,y-h/2+4],'#ffffff55',2)
+ txt(s,x,y,size,ink)
+ actions.push({x,y,w,h:Math.max(h,42),run})
+}
+function waves(){
+ rect(0,0,vw,vh,grad(0,vh,'#312440','#16223b','#0e172a'))
+ for(let j=0;j<4;j++)for(let i=0;i<vw/48+1;i++)
+ for(let k=1;k<5;k++)arc(48*i-j%2*24,vh-62+j*24,k*5.8,PI,T,'#1d314b',1.3)
+}
+function catIcon(i,x,y,z,mood){
+ save(x,y,0,z);head(i,mood,false);end()
+}
+function mobileTitle(x,y,z){
+ save(x,y,0,z)
+ g.beginPath();g.rect(-220,-110,440,186);g.clip()
+ g.translate(-640,-339);title();end()
+}
+function mobileMenu(){
+ const x=vw/2
+ let heroX=wide?vw*.304:x,heroY=wide?vh*.59:vh*.418
+ const z=wide?Math.min(vw*.545/1000,.485):Math.min(.46,vw/968)
+ const floorY=heroY+265*z
+ const zoom=Math.max(vw/1280,(floorY+45)/800)
+ g.drawImage(street,x-640*zoom,0,1280*zoom,800*zoom)
+ rect(0,0,vw,vh,grad(0,vh,'#16132e22','#16142b77','#10192c'))
+ save(heroX,heroY,0,z);g.translate(-640,-416);crowd();table();end()
+ for(let i of [0,1]){
+ let d=i?1:-1
+ save(heroX+d*211*z,heroY+95*z+S(time*3+i*2)*3,0,(wide?1.21:1.44)*z)
+ g.translate(-640-d*284,-453);roll(cats[i]);end()
+ }
+ save(heroX,heroY-8*z,-.13);txt('VS',0,3,38,red,ink,7);txt('VS',0,0,38,'#fff1a5',ink,4);end()
+ let logoY=wide?vh*.222:vh*.176
+ mobileTitle(heroX,logoY,wide?.638:.765)
+ for(let d of [-1,1])star(heroX+d*163,logoY+S(time*4+d)*4,7,honey)
+ let x0=wide?vw*.79:x,y0=wide?vh*.372:Math.min(vh*.70,floorY+Math.max(94,(vh-floorY)*.32),vh-203),w=wide?Math.min(300,vw*.39):326
+ rect(0,floorY-2,vw,Math.max(1,vh-floorY+2),grad(floorY-2,vh-floorY+2,'#12192e00',night,'#111d35'))
+ txt('把对手撞出寿司盘！',heroX,floorY+8,16,paper,ink,4)
+ if(!wide){
+ for(let j=0;j<3;j++)for(let i=0;i<vw/49+1;i++)for(let k=1;k<5;k++)arc(i*49-j%2*24,vh-15+j*23,k*6,PI,T,'#223754',1.3)
+ }
+ const go=()=>start(3,Math.min(cleared,4))
+ mobileButton(cleared===0?'开始闯关  ›':cleared===5?'再战擂主  ›':'继续第 '+(cleared+1)+' 摊  ›',x0,y0,w,54,go,honey,22)
+ mobileButton('夜市选关   '+cleared+' / 5',x0-w*.21,y0+62,w*.58-5,45,route,paper,15)
+ mobileButton('单人快战',x0+w*.29,y0+62,w*.42-5,45,()=>start(0),aqua,15)
+ if(platform)mobileButton('高手挑战',x0,y0+119,w,45,()=>start(1),paper,15)
+ else{
+ mobileButton('高手挑战',x0-w*.21,y0+119,w*.58-5,45,()=>start(1),paper,15)
+ mobileButton(wide?'同屏双人':'横屏双人',x0+w*.29,y0+119,w*.42-5,45,()=>{if(wide)start(2);else rotatePair=true},paper,15)
+ }
+ txt(platform&&platform.bonus?'下一场已装备星光尾迹':'快战连胜  '+combo+'    ·    最佳  '+best,x0,y0+172,13,'#bfcee4')
+ mobileButton(silent?'音效 关':'音效 开',vw-53,30,81,34,mute,paper,13)
+}
+function mobileRoute(){
+ const x=vw/2,y=vh/2
+ txt('夜 市 闯 关',x,wide?y-145:y-277,29,honey)
+ txt('已过 '+cleared+' / 5 摊  ·  '+(cleared===5?'全部通关':'获胜解锁下一摊'),x,wide?y-108:y-236,14,paper)
+ rivals.forEach((foe,i)=>{
+ const locked=i>cleared,chosen=i===selected
+ const cx=wide?x+(i-2)*121:x,cy=wide?y-18:y-174+i*76
+ const w=wide?111:336,h=wide?136:65
+ rect(cx-w/2,cy-h/2,w,h,locked?'#aaaebb':chosen?honey:paper,14,night,3)
+ catIcon(foe.skin,wide?cx:cx-128,cy-(wide?12:0),wide?.48:.41,locked?'':'charge')
+ txt('0'+(i+1)+'  '+foe.title,wide?cx:cx-39,cy-(wide?49:11),14,ink)
+ txt(foe.name,wide?cx:cx-39,cy+(wide?21:12),17,ink)
+ txt(locked?'未解锁':i<cleared?'再挑战  ›':'先拿 '+(i<2?2:3)+' 分  ›',wide?cx:cx+103,cy+(wide?47:0),13,ink)
+ if(!locked)actions.push({x:cx,y:cy,w,h,run:()=>start(3,i)})
+ })
+ txt(touchTip(rivals[selected]),x,y+(wide?77:193),14,paper)
+ mobileButton('返回夜市',x,y+(wide?133:255),178,44,menu,aqua)
+}
+function touchTip(foe){return foe.tip.replace('按右键反弹','点反弹')}
+function rotateScreen(){
+ rect(0,0,vw,vh,'#10192cf5')
+ const x=vw/2,y=vh/2
+ save(x,y-85,-.12+.1*S(time*3))
+ rect(-78,-43,156,86,night,17,paper,4)
+ catIcon(0,-36,0,.48,'charge');catIcon(1,36,0,.48,'charge')
+ star(0,0,8,honey);end()
+ txt('两个人，横过来玩',x,y,26,honey)
+ txt('请开启屏幕自动旋转，横握手机',x,y+41,15)
+ mobileButton('返回夜市',x,y+111,204,48,menu)
+}
+function mobileScore(y){
+ let x=vw/2
+ rect(x-135,y-20,270,42,night,20,ink,3)
+ for(let i=0;i<2;i++){
+ let d=i?1:-1
+ catIcon(skin(i),x+d*116,y,.37,win===i?'joy':'')
+ txt(team[i],x+d*72,y-7,14,tint[i])
+ for(let k=0;k<target;k++){
+ let cx=x+d*(72+(k-(target-1)/2)*14)
+ oval(cx,y+9,5,5,score[i]>k?tint[i]:'#454b64')
+ }
+ }
+ oval(x,y,25,25,red,ink,3);oval(x,y,21,21,null,'#ffbc67',1)
+ txt(Math.max(0,Math.ceil(33-clock)),x,y,19)
+}
+function joystick(i,x,y,r){
+ const v=stick[i]
+ padsUI.push({i,x,y,r,kind:'stick'})
+ oval(x,y,r,r,'#101a2be6','#7591ad',2)
+ oval(x,y,r*.73,r*.73,null,'#34435e',1.5)
+ for(let j=0;j<4;j++){
+ save(x,y,j*PI/2);path([-5,9-r,0,4-r,5,9-r],tint[i]);end()
+ }
+ const dx=(v?.dx||0)*r*.57,dy=(v?.dy||0)*r*.57
+ oval(x+dx,y+dy+3,r*.43,r*.43,night)
+ oval(x+dx,y+dy,r*.43,r*.43,v?tint[i]:'#a8bfd5',ink,2)
+ oval(x+dx,y+dy,r*.36,r*.36,null,'#e0f4fd',1)
+ if(!v)txt('移动',x,y,Math.min(14,r*.27),ink)
+}
+function skillKey(i,kind,x,y,r){
+ let p=cats[i],guard=kind==='brake',pressed=down(i,kind),cool=guard?p.gcd:p.cd
+ let blocked=cool>0||p.stun>0||(guard?p.dash:p.guard)>0
+ let col=guard?aqua:honey,word=guard?'反弹':'蓄力'
+ if(guard&&p.guard>0)word='挡！'
+ else if(blocked)word=p.stun>0?'受击':cool>0?cool.toFixed(1)+'s':'稍候'
+ else if(!guard&&p.charging)word=p.q===1?'满力':'松开撞'
+ padsUI.push({i,x,y,r,kind})
+ oval(x,y+4,r+3,r+3,night,night,3)
+ if(pressed)y+=3
+ oval(x,y,r,r,blocked?'#788599':col,ink,3)
+ oval(x,y,r-5,r-5,null,'#fff5d488',1.8)
+ let q=guard?1-cool/1.38:p.charging?p.q:1-cool/.84
+ if(q>0&&q<1||p.charging&&!guard)arc(x,y,r+1,-PI/2,T*q-PI/2,'#fffbd3',4)
+ if(!guard&&p.q===1)star(x+r*.74,y-r*.66,11+S(time*10)*2)
+ txt(word,x,y,Math.min(r*.50,word.length>2?16:21),ink)
+}
+function mobileControls(){
+ let x=vw/2,y=Math.min(vh*.824,vh-103)
+ if(mode===2){
+ for(let i=0;i<2;i++){
+ let d=i?-1:1,b=i?vw-74:74
+ txt((i+1)+'P  '+team[i],b,93,15,tint[i])
+ skillKey(i,'charge',b-19*d,175,40)
+ skillKey(i,'brake',b+40*d,235,29)
+ joystick(i,b,vh-78,55)
+ }
+ }else if(wide){
+ joystick(0,Math.min(102,vw*.123),vh-102,60)
+ skillKey(0,'charge',vw-83,vh-93,50)
+ skillKey(0,'brake',vw-66,vh-200,37)
+ }else{
+ joystick(0,x-99,y,64)
+ skillKey(0,'charge',x+115,y+13,51)
+ skillKey(0,'brake',x+39,y-60,36)
+ }
+}
+function mobileDialog(){
+ const x=vw/2,y=vh/2,routeMode=mode===3,last=level===4
+ rect(0,0,vw,vh,'#080d21ae')
+ rect(x-168,y-149,336,308,ink,26)
+ rect(x-168,y-153,336,305,paper,26,ink,3)
+ txt(paused?'中场休息':!routeMode?team[win]+'夺冠！':win!==0?'挑战失败':last?'夜市制霸！':'第 '+(level+1)+' 摊通过！',x,y-119,25,ink)
+ catIcon(skin(0),x-99,y-68,.54,win===0?'joy':'')
+ catIcon(skin(1),x+99,y-68,.54,win===1?'joy':'')
+ txt(score.join('  :  '),x,y-67,34,red)
+ txt(paused?'暂停中，准备好再继续':routeMode?(win===0?last?'五摊全胜！':'下一摊  ·  '+rivals[level+1].title:touchTip(enemy)):mode===2?'同屏双人  ·  五局三胜':'当前连胜  '+combo,x,y-17,13,ink)
+ mobileButton(paused?'继续比赛':!routeMode?'再来一局':win!==0?'重试本关':last?'回到选关':'挑战下一摊',x-73,y+34,137,45,resumeOrPlay,honey)
+ mobileButton('返回夜市',x+73,y+34,137,45,menu,aqua)
+ if(paused)mobileButton(silent?'打开音效':'关闭音效',x,y+101,196,39,mute)
+ else mobileButton('▷  回看决胜局',x,y+101,204,41,replay)
+ if(!paused&&platform&&platform.offer){
+ if(platform.note)txt(platform.note,x,y-212,15,paper)
+ else{
+ txt('下一场获得星光尾迹，仅改变外观',x,y-256,14,paper)
+ mobileButton('看广告领取',x,y-213,137,45,()=>platform.watch(),paper,15)
+ }
+ }
+}
+function mobileScene(){
+ actions=[];padsUI=[]
+ save(0,0,0,unit)
+ waves()
+ if(rotatePair||mode===2&&!wide&&phase!=='menu'&&phase!=='route'){rotateScreen();end();return}
+ if(phase==='menu'){mobileMenu();end();return}
+ if(phase==='route'){mobileRoute();end();return}
+ const x=vw/2,mid=wide?vh*.524:vh*.411,duo=mode===2
+ const z=wide?Math.min((vw-(duo?275:205))/1010,(vh-98)/575):Math.min(vw/1050,(vh*.46)/565)
+ const height=z*H
+ save()
+ g.beginPath();g.rect(0,mid-416*z,vw,height);g.clip()
+ save(x,mid,0,z);g.translate(-640,-416);arena();end()
+ end()
+ // Blend the back of the market into the score and the control deck.
+ let a=mid-416*z,b=a+height
+ rect(0,a-1,vw,77*z,grad(a,76*z,'#1d213a','#1d213a00'))
+ rect(0,b-65*z,vw,66*z,grad(b-65*z,65*z,'#11182c00','#11182c'))
+ if(!wide){
+ let cy=mid-300*z
+ txt(mode===3?'第 '+(level+1)+' 摊   ·   '+enemy.title:labels[mode],x,cy-42,17,honey,ink,3)
+ }
+ mobileScore(wide?34:vh*.115)
+ if(playhead>=0){
+ txt('决胜回放   ·   轻触退出',x,wide?vh-34:vh*.70,18,honey,ink,4)
+ end();return
+ }
+ if(phase==='intro'||phase==='ko'){
+ let intro=phase==='intro'
+ txt(intro?(wait>.64?'第 '+round+' 局':'预备！'):win<0?'本局平手':team[win]+' 得分！',x,mid-42,27,honey,ink,6)
+ if(!intro)txt(reason,x,mid+1,16,paper,ink,4)
+ }
+ const msg=phase==='fight'&&toastT>0?toast:duo?'按住蓄力，松开冲撞':cats[0].charging&&!cats[0].gcd?'松开发射  ·  滑到反弹键取消蓄力':clock>5&&clock<10?'对手快撞上时，点反弹！':'停下自动瞄准  ·  按住蓄力，松开冲撞'
+ if(!paused&&phase!=='result'){
+ mobileButton('暂停',43,30,63,35,pause)
+ mobileButton(silent?'音效 关':'音效 开',vw-49,30,75,35,mute,paper,13)
+ txt(msg,x,wide?vh-23:vh*.648,wide?14:16,toastT>0?honey:paper,ink,4)
+ mobileControls()
+ }
+ if(paused||phase==='result')mobileDialog()
+ end()
+}
 function pause(){
  if(!['fight','intro','ko'].includes(phase))return
- paused=!paused;keys.clear();held=false
+ paused=!paused;clearTouches();keys.clear();held=false
  for(let p of cats)if(!p.i||mode===2){p.wantCharge=false;p.charging=false;p.q=0}
 }
 function point(e){let b=cv.getBoundingClientRect();return {x:(e.clientX-b.left)*W/b.width,y:(e.clientY-b.top)*H/b.height}}
@@ -658,16 +988,23 @@ function pick({x,y}){
  return -1
 }
 function mute(){silent=!silent;try{localStorage.makiMute=silent?'1':'0'}catch{}sound(600)}
+function keyPlayer(k){
+ if(mode===2)return k==='KeyJ'?0:(k==='Digit1'||k==='Numpad1')?1:-1
+ return k==='Space'||k==='KeyF'?0:-1
+}
+if(!platform){
 cv.oncontextmenu=e=>e.preventDefault()
 cv.onpointermove=e=>{
+ if(touchUI){slide(e.pointerId,touchPoint(e));return}
  let a=point(e);hover=pick(a)
  if(mode!==2&&!paused)mouse=a
  if(phase==='route'&&hover>=0&&hover<=cleared)selected=hover
  cv.style.cursor=phase==='route'&&(hover>=0&&hover<=cleared||a.y>544&&a.y<606)||hover>=0&&phase==='menu'||paused||phase==='result'||a.y<70?'pointer':'crosshair'
 }
 // Mouse buttons need independent down/up events when pressed together.
-cv.onmousedown=pressPointer
+cv.onmousedown=e=>{if(!touchUI)pressPointer(e)}
 cv.onpointerdown=e=>{
+ if(touchUI){mobileDown(e);return}
  if(e.pointerType==='mouse')return
  e.preventDefault()
  cv.setPointerCapture(e.pointerId)
@@ -706,12 +1043,9 @@ function releasePointer(e){
  held=false;mouse=point(e);endHold(cats[0])
 }
 globalThis.onmouseup=releasePointer
-cv.onpointerup=e=>{if(e.pointerType!=='mouse'&&e.isPrimary)releasePointer(e)}
-cv.onpointercancel=()=>{if(held&&!paused)pause()}
-function keyPlayer(k){
- if(mode===2)return k==='KeyJ'?0:(k==='Digit1'||k==='Numpad1')?1:-1
- return k==='Space'||k==='KeyF'?0:-1
-}
+cv.onpointerup=e=>{if(touchUI){mobileUp(e,false);return}if(e.pointerType!=='mouse'&&e.isPrimary)releasePointer(e)}
+cv.onpointercancel=e=>{if(touchUI)mobileUp(e,true);else if(held&&!paused)pause()}
+cv.onlostpointercapture=e=>{if(touchUI)mobileUp(e,true)}
 onkeydown=e=>{
  if(e.repeat)return
  let k=e.code
@@ -751,12 +1085,23 @@ onkeyup=e=>{
  let i=keyPlayer(e.code)
  if(i>=0)endHold(cats[i])
 }
-onblur=()=>{keys.clear();if(!paused)pause()}
+}
+function background(){keys.clear();clearTouches();if(!paused&&playhead<0)pause()}
 let stamp=0,acc=0
 function frame(t){
  let dt=Math.min(.06,(t-stamp)/1000);stamp=t
  if(!paused){acc+=dt;while(acc>=1/120){tick(1/120);acc-=1/120}}
  draw();requestAnimationFrame(frame)
 }
-init();requestAnimationFrame(frame)
+init()
+if(platform){
+ platform.bind(mobileDown,e=>slide(e.pointerId,touchPoint(e)),mobileUp,background,resizeGame)
+ resizeGame()
+}else if(typeof window!=='undefined'){
+ window.onblur=background
+ resizeGame()
+ window.addEventListener('resize',resizeGame)
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)background()})
+}
+requestAnimationFrame(frame)
 </script></html>
